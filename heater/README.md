@@ -63,9 +63,8 @@ Single virtual command in both options: `switch.heater`. Expose only it to dashb
 
 ### Option A: YAML package (recommended)
 
-1. Find your real entity IDs: HA `Settings -> Devices & services -> Shelly -> heater 2PM`. Note which channel is ON-wire (`switch:0`/`O1`) and which is OFF-wire (`switch:1`/`O2`).
+1. Entity IDs (already in the file): `switch.shelly2pmg4_o1_heater_on_wire` = ON-wire (`switch:0`/`O1`), `switch.shelly2pmg4_o2_heater_off_wire` = OFF-wire (`switch:1`/`O2`). Verify they match HA `Settings -> Devices & services -> Shelly -> heater 2PM` (rename in HA or in the file if different).
 2. Copy `heater_pilot.yaml` from this repo into your HA config dir (where `configuration.yaml` lives) as `packages/heater_pilot.yaml`.
-3. In that copy, find/replace all `switch.shelly_heater_on_wire` -> your ON channel and `switch.shelly_heater_off_wire` -> your OFF channel.
 4. In `configuration.yaml`, ensure packages are enabled (skip if present):
    ```yaml
    homeassistant:

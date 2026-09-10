@@ -1,6 +1,10 @@
 # Heater pilot — Home Assistant package.
-# Setup: see heater/README.md (Option A: YAML). Replace the placeholder entity IDs
-# switch.shelly_heater_on_wire / switch.shelly_heater_off_wire with your real channels.
+# Setup: see heater/README.md (Option A: YAML).
+# Channel naming: these are the entity IDs set in HA corresponding to the Shelly
+# output switches. "shelly2pmg4" = the Shelly 2PM Gen4 device, "o1"/"o2" = its
+# physical outputs O1/O2, suffix = the heater wire on that output.
+#   switch.shelly2pmg4_o1_heater_on_wire  = O1 (Shelly switch:0) = HEAT-ON wire
+#   switch.shelly2pmg4_o2_heater_off_wire = O2 (Shelly switch:1) = HEAT-OFF wire
 
 # SCOPE: virtual state + mutex. heater_cmd is the single source of truth shown by
 # switch.heater (so 0-0 hold displays correctly). heater_busy serializes ON/OFF
@@ -31,18 +35,18 @@ script:
       # break-before-make: OFF opposite, wait, ON target
       - service: switch.turn_off
         target:
-          entity_id: switch.shelly_heater_off_wire
+          entity_id: switch.shelly2pmg4_o2_heater_off_wire
       - delay: "00:00:01"
       - service: switch.turn_on
         target:
-          entity_id: switch.shelly_heater_on_wire
-      - wait_template: "{{ is_state('switch.shelly_heater_on_wire', 'on') and is_state('switch.shelly_heater_off_wire', 'off') }}"
+          entity_id: switch.shelly2pmg4_o1_heater_on_wire
+      - wait_template: "{{ is_state('switch.shelly2pmg4_o1_heater_on_wire', 'on') and is_state('switch.shelly2pmg4_o2_heater_off_wire', 'off') }}"
         timeout: "00:00:10"
         continue_on_timeout: true
       - choose:
           - conditions:
               - condition: template
-                value_template: "{{ is_state('switch.shelly_heater_on_wire', 'on') and is_state('switch.shelly_heater_off_wire', 'off') }}"
+                value_template: "{{ is_state('switch.shelly2pmg4_o1_heater_on_wire', 'on') and is_state('switch.shelly2pmg4_o2_heater_off_wire', 'off') }}"
             sequence:
               - service: input_boolean.turn_on
                 target:
@@ -74,18 +78,18 @@ script:
       # break-before-make: OFF opposite, wait, ON target
       - service: switch.turn_off
         target:
-          entity_id: switch.shelly_heater_on_wire
+          entity_id: switch.shelly2pmg4_o1_heater_on_wire
       - delay: "00:00:01"
       - service: switch.turn_on
         target:
-          entity_id: switch.shelly_heater_off_wire
-      - wait_template: "{{ is_state('switch.shelly_heater_off_wire', 'on') and is_state('switch.shelly_heater_on_wire', 'off') }}"
+          entity_id: switch.shelly2pmg4_o2_heater_off_wire
+      - wait_template: "{{ is_state('switch.shelly2pmg4_o2_heater_off_wire', 'on') and is_state('switch.shelly2pmg4_o1_heater_on_wire', 'off') }}"
         timeout: "00:00:10"
         continue_on_timeout: true
       - choose:
           - conditions:
               - condition: template
-                value_template: "{{ is_state('switch.shelly_heater_off_wire', 'on') and is_state('switch.shelly_heater_on_wire', 'off') }}"
+                value_template: "{{ is_state('switch.shelly2pmg4_o2_heater_off_wire', 'on') and is_state('switch.shelly2pmg4_o1_heater_on_wire', 'off') }}"
             sequence:
               - service: input_boolean.turn_off
                 target:
@@ -111,7 +115,7 @@ template:
         unique_id: heater_single_command
         icon: mdi:radiator
         state: "{{ is_state('input_boolean.heater_cmd', 'on') }}"
-        availability: "{{ not is_state('switch.shelly_heater_on_wire', 'unavailable') and not is_state('switch.shelly_heater_off_wire', 'unavailable') }}"
+        availability: "{{ not is_state('switch.shelly2pmg4_o1_heater_on_wire', 'unavailable') and not is_state('switch.shelly2pmg4_o2_heater_off_wire', 'unavailable') }}"
         turn_on:
           - service: script.heater_turn_on
         turn_off:
@@ -126,14 +130,14 @@ automation:
     mode: single
     trigger:
       - platform: template
-        value_template: "{{ is_state('switch.shelly_heater_on_wire', 'on') and is_state('switch.shelly_heater_off_wire', 'on') }}"
+        value_template: "{{ is_state('switch.shelly2pmg4_o1_heater_on_wire', 'on') and is_state('switch.shelly2pmg4_o2_heater_off_wire', 'on') }}"
         for: "00:00:05"
     action:
       - service: switch.turn_off
         target:
           entity_id:
-            - switch.shelly_heater_on_wire
-            - switch.shelly_heater_off_wire
+            - switch.shelly2pmg4_o1_heater_on_wire
+            - switch.shelly2pmg4_o2_heater_off_wire
       - service: input_boolean.turn_off
         target:
           entity_id: input_boolean.heater_busy
@@ -167,8 +171,8 @@ automation:
     trigger:
       - platform: state
         entity_id:
-          - switch.shelly_heater_on_wire
-          - switch.shelly_heater_off_wire
+          - switch.shelly2pmg4_o1_heater_on_wire
+          - switch.shelly2pmg4_o2_heater_off_wire
       - platform: homeassistant
         event: start
     action:
@@ -178,10 +182,10 @@ automation:
       - choose:
           - conditions:
               - condition: state
-                entity_id: switch.shelly_heater_on_wire
+                entity_id: switch.shelly2pmg4_o1_heater_on_wire
                 state: "on"
               - condition: state
-                entity_id: switch.shelly_heater_off_wire
+                entity_id: switch.shelly2pmg4_o2_heater_off_wire
                 state: "off"
               - condition: state
                 entity_id: input_boolean.heater_cmd
@@ -192,10 +196,10 @@ automation:
                   entity_id: input_boolean.heater_cmd
           - conditions:
               - condition: state
-                entity_id: switch.shelly_heater_on_wire
+                entity_id: switch.shelly2pmg4_o1_heater_on_wire
                 state: "off"
               - condition: state
-                entity_id: switch.shelly_heater_off_wire
+                entity_id: switch.shelly2pmg4_o2_heater_off_wire
                 state: "on"
               - condition: state
                 entity_id: input_boolean.heater_cmd
