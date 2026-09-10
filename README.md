@@ -1,6 +1,6 @@
-# home_assistant
+# Smart Home utilities
 
-Personal utils for smart home: scripts for Home Assistant, Shelly, Xiaomi, etc.
+Personal utilities for smart home: scripts for Home Assistant, Shelly, Xiaomi, etc.
 
 ## Contents
 
