@@ -1,0 +1,206 @@
+# Heater pilot — Home Assistant package.
+# Setup: see heater/README.md (Option A: YAML). Replace the placeholder entity IDs
+# switch.shelly_heater_on_wire / switch.shelly_heater_off_wire with your real channels.
+
+# SCOPE: virtual state + mutex. heater_cmd is the single source of truth shown by
+# switch.heater (so 0-0 hold displays correctly). heater_busy serializes ON/OFF
+# sequences so rapid taps can never interleave into both-ON.
+input_boolean:
+  heater_cmd:
+    name: Heater commanded state
+    icon: mdi:radiator
+  heater_busy:
+    name: Heater sequence lock
+    icon: mdi:lock
+
+script:
+  # SCOPE: the ONLY safe way to turn the heater ON from HA. Break-before-make
+  # (OFF-wire OFF -> 1s -> ON-wire ON) with lock, verification, and helper update.
+  # Queued so overlapping calls serialize; lock is always released, notify on failure.
+  heater_turn_on:
+    alias: Heater turn ON
+    mode: queued
+    max: 10
+    sequence:
+      - wait_template: "{{ is_state('input_boolean.heater_busy', 'off') }}"
+        timeout: "00:00:20"
+        continue_on_timeout: false
+      - service: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.heater_busy
+      # break-before-make: OFF opposite, wait, ON target
+      - service: switch.turn_off
+        target:
+          entity_id: switch.shelly_heater_off_wire
+      - delay: "00:00:01"
+      - service: switch.turn_on
+        target:
+          entity_id: switch.shelly_heater_on_wire
+      - wait_template: "{{ is_state('switch.shelly_heater_on_wire', 'on') and is_state('switch.shelly_heater_off_wire', 'off') }}"
+        timeout: "00:00:10"
+        continue_on_timeout: true
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ is_state('switch.shelly_heater_on_wire', 'on') and is_state('switch.shelly_heater_off_wire', 'off') }}"
+            sequence:
+              - service: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.heater_cmd
+        default:
+          - service: persistent_notification.create
+            data:
+              title: Heater interlock
+              message: "Heater ON sequence failed to verify (ON-wire not exclusively ON). Check Shelly and re-send the command."
+              notification_id: heater_interlock
+      # always reached: releases the lock even on verification failure
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.heater_busy
+
+  # SCOPE: the ONLY safe way to turn the heater OFF from HA. Mirror of heater_turn_on:
+  # (ON-wire OFF -> 1s -> OFF-wire ON) with lock, verification, and helper update.
+  heater_turn_off:
+    alias: Heater turn OFF
+    mode: queued
+    max: 10
+    sequence:
+      - wait_template: "{{ is_state('input_boolean.heater_busy', 'off') }}"
+        timeout: "00:00:20"
+        continue_on_timeout: false
+      - service: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.heater_busy
+      # break-before-make: OFF opposite, wait, ON target
+      - service: switch.turn_off
+        target:
+          entity_id: switch.shelly_heater_on_wire
+      - delay: "00:00:01"
+      - service: switch.turn_on
+        target:
+          entity_id: switch.shelly_heater_off_wire
+      - wait_template: "{{ is_state('switch.shelly_heater_off_wire', 'on') and is_state('switch.shelly_heater_on_wire', 'off') }}"
+        timeout: "00:00:10"
+        continue_on_timeout: true
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ is_state('switch.shelly_heater_off_wire', 'on') and is_state('switch.shelly_heater_on_wire', 'off') }}"
+            sequence:
+              - service: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.heater_cmd
+        default:
+          - service: persistent_notification.create
+            data:
+              title: Heater interlock
+              message: "Heater OFF sequence failed to verify (OFF-wire not exclusively ON). Check Shelly and re-send the command."
+              notification_id: heater_interlock
+      # always reached: releases the lock even on verification failure
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.heater_busy
+
+template:
+  # SCOPE: the single virtual command. Displays heater_cmd (0-0 means hold
+  # physically, so no change is reflected), delegates to the scripts. This is
+  # the only entity for dashboards,
+  # voice, and automations; raw Shelly channels stay hidden.
+  - switch:
+      - name: Heater
+        unique_id: heater_single_command
+        icon: mdi:radiator
+        state: "{{ is_state('input_boolean.heater_cmd', 'on') }}"
+        availability: "{{ not is_state('switch.shelly_heater_on_wire', 'unavailable') and not is_state('switch.shelly_heater_off_wire', 'unavailable') }}"
+        turn_on:
+          - service: script.heater_turn_on
+        turn_off:
+          - service: script.heater_turn_off
+
+automation:
+  # SCOPE: HA-side second layer (Shelly script is first). A both-ON surviving 5s
+  # is stuck, not transitional: force both OFF, clear a possibly stuck lock, notify.
+  # heater_cmd is deliberately untouched (0-0 holds last latch = helper value).
+  - alias: Heater watchdog illegal both ON
+    description: "Second layer (Shelly script is first). Any both-ON lasting 5s is stuck -> both OFF + notify. heater_cmd untouched: 0-0 holds last latch."
+    mode: single
+    trigger:
+      - platform: template
+        value_template: "{{ is_state('switch.shelly_heater_on_wire', 'on') and is_state('switch.shelly_heater_off_wire', 'on') }}"
+        for: "00:00:05"
+    action:
+      - service: switch.turn_off
+        target:
+          entity_id:
+            - switch.shelly_heater_on_wire
+            - switch.shelly_heater_off_wire
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.heater_busy
+      - service: persistent_notification.create
+        data:
+          title: Heater interlock
+          message: "Illegal state: both heater wires were ON. Both switched OFF (heater holds last latch). Re-send an explicit ON or OFF command."
+          notification_id: heater_interlock
+
+  # SCOPE: crash recovery. input_boolean restores last state, so a mid-sequence
+  # crash could leave the lock ON and block all commands forever. Cleared on boot;
+  # outputs/Shelly remain source of truth, re-send a command if unsure.
+  - alias: Heater clear lock on HA start
+    description: input_boolean restores last state, so a crash mid-sequence could leave the lock ON and block all commands. Clear it on start; outputs/Shelly are source of truth, re-send a command if unsure.
+    mode: single
+    trigger:
+      - platform: homeassistant
+        event: start
+    action:
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.heater_busy
+
+  # SCOPE: reflects outside-HA changes (Shelly App, S1 fallback, post-restart states)
+  # back into heater_cmd: 1-0 -> on, 0-1 -> off, 0-0 hold -> leave. Waits for a
+  # running sequence's lock first instead of fighting it.
+  - alias: Heater sync helper from outputs
+    description: Align heater_cmd when outputs change outside scripts (Shelly App, S1 fallback) or after HA restart. 0-0 is hold -> leave helper. Waits for a running sequence to release the lock first.
+    mode: queued
+    max: 10
+    trigger:
+      - platform: state
+        entity_id:
+          - switch.shelly_heater_on_wire
+          - switch.shelly_heater_off_wire
+      - platform: homeassistant
+        event: start
+    action:
+      - wait_template: "{{ is_state('input_boolean.heater_busy', 'off') }}"
+        timeout: "00:00:30"
+        continue_on_timeout: false
+      - choose:
+          - conditions:
+              - condition: state
+                entity_id: switch.shelly_heater_on_wire
+                state: "on"
+              - condition: state
+                entity_id: switch.shelly_heater_off_wire
+                state: "off"
+              - condition: state
+                entity_id: input_boolean.heater_cmd
+                state: "off"
+            sequence:
+              - service: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.heater_cmd
+          - conditions:
+              - condition: state
+                entity_id: switch.shelly_heater_on_wire
+                state: "off"
+              - condition: state
+                entity_id: switch.shelly_heater_off_wire
+                state: "on"
+              - condition: state
+                entity_id: input_boolean.heater_cmd
+                state: "on"
+            sequence:
+              - service: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.heater_cmd
